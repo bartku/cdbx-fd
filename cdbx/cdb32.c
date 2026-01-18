@@ -107,7 +107,6 @@ struct cdbx_cdb32_t {
     
 #ifndef EXT2
     Py_buffer buffer_view;  /* Store the buffer view so we can release it */
-    int has_buffer;  /* Flag to track if we have an active buffer view */
 #endif
 };
 
@@ -889,7 +888,6 @@ cdb32_mmap(cdbx_cdb32_t *self)
         self->map_buf = self->buffer_view.buf;
         self->map_size = self->buffer_view.len;
         self->map = tmp;
-        self->has_buffer = 1;  /* Mark that we have an active buffer */
     }
 #endif
     self->map_pointer = self->map_buf;
@@ -1049,9 +1047,6 @@ cdbx_cdb32_create(int fd, cdbx_cdb32_t **cdb32_, int mmap)
     self->num_keys = -1;
     self->num_records = -1;
     self->sentinel = 0;
-#ifndef EXT2
-    self->has_buffer = 0;
-#endif
     if (mmap) {
         if (-1 == cdb32_mmap(self)) {
             if (mmap == -1) {
@@ -1082,14 +1077,8 @@ cdbx_cdb32_destroy(cdbx_cdb32_t **cdb32_)
         *cdb32_ = NULL;
 
         if (self->map) {
-#ifndef EXT2
-            /* Release the buffer view first to allow mmap to close */
-            if (self->has_buffer) {
-                PyBuffer_Release(&self->buffer_view);
-                self->has_buffer = 0;
-            }
-#endif
-            
+            /* Release the buffer */
+            PyBuffer_Release(&self->buffer_view);
             /* Close the mmap object */
             result = PyObject_CallMethod(self->map, "close", "");
             if (result) {
