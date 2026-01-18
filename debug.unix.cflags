@@ -2,8 +2,8 @@
 -ggdb
 
 # produce coverage reports
--ftest-coverage
--fprofile-arcs
+#-ftest-coverage
+#-fprofile-arcs
 
 # don't compile on weird code
 -std=c99

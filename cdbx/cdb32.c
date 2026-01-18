@@ -104,6 +104,11 @@ struct cdbx_cdb32_t {
     Py_ssize_t num_records;
 
     int fd;
+    
+#ifndef EXT2
+    Py_buffer buffer_view;  /* Store the buffer view so we can release it */
+    int has_buffer;  /* Flag to track if we have an active buffer view */
+#endif
 };
 
 
@@ -873,9 +878,7 @@ cdb32_mmap(cdbx_cdb32_t *self)
     self->map = tmp;
 #else
     {
-        Py_buffer view;
-
-        if (-1 == PyObject_GetBuffer(tmp, &view, PyBUF_SIMPLE)) {
+        if (-1 == PyObject_GetBuffer(tmp, &self->buffer_view, PyBUF_SIMPLE)) {
             /* LCOV_EXCL_START */
 
             Py_DECREF(tmp);
@@ -883,9 +886,10 @@ cdb32_mmap(cdbx_cdb32_t *self)
 
             /* LCOV_EXCL_STOP */
         }
-        self->map_buf = view.buf;
-        self->map_size = view.len;
+        self->map_buf = self->buffer_view.buf;
+        self->map_size = self->buffer_view.len;
         self->map = tmp;
+        self->has_buffer = 1;  /* Mark that we have an active buffer */
     }
 #endif
     self->map_pointer = self->map_buf;
@@ -1045,6 +1049,9 @@ cdbx_cdb32_create(int fd, cdbx_cdb32_t **cdb32_, int mmap)
     self->num_keys = -1;
     self->num_records = -1;
     self->sentinel = 0;
+#ifndef EXT2
+    self->has_buffer = 0;
+#endif
     if (mmap) {
         if (-1 == cdb32_mmap(self)) {
             if (mmap == -1) {
@@ -1069,11 +1076,33 @@ EXT_LOCAL void
 cdbx_cdb32_destroy(cdbx_cdb32_t **cdb32_)
 {
     cdbx_cdb32_t *self;
+    PyObject *result;
 
     if (cdb32_ && (self = *cdb32_)) {
         *cdb32_ = NULL;
 
-        Py_CLEAR(self->map);
+        if (self->map) {
+#ifndef EXT2
+            /* Release the buffer view first to allow mmap to close */
+            if (self->has_buffer) {
+                PyBuffer_Release(&self->buffer_view);
+                self->has_buffer = 0;
+            }
+#endif
+            
+            /* Close the mmap object */
+            result = PyObject_CallMethod(self->map, "close", "");
+            if (result) {
+                Py_DECREF(result);
+            } else {
+                PyErr_Clear();
+            }
+            Py_CLEAR(self->map);
+        }
+        
+        if (self->fd > 0) {
+            close(self->fd);
+        }
         PyMem_Free(self);
     }
 }
